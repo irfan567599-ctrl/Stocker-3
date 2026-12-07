@@ -30,7 +30,7 @@ main{max-width:850px;margin:auto;padding:16px}
 .camtop{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0}.camtop button{background:#333743;color:#fff;border-radius:9px;padding:10px 13px;font-weight:800}.camtitle{font-weight:850;font-size:14px}
 .camera-wrap{position:relative;width:100%;max-width:600px;margin:0 auto;background:#252832;border-radius:15px;overflow:hidden;min-height:230px;display:flex;align-items:center;justify-content:center}
 video{display:block;width:100%;max-height:43vh;object-fit:cover}
-.scan-guide{position:absolute;left:9%;width:82%;height:58px;border:2px solid #37e68a;border-radius:5px;box-shadow:0 0 0 999px #0006;pointer-events:none}
+.scan-guide{position:absolute;left:9%;width:82%;height:38px;border:2px solid #37e68a;border-radius:5px;box-shadow:0 0 0 999px #0006;pointer-events:none}
 .guide-label{max-width:600px;margin:12px auto 8px;text-align:center;color:#b8f6d2;font-size:12px;font-weight:700;line-height:1.4}
 .status{max-width:600px;width:100%;margin:10px auto 0;background:#252832;border-radius:12px;padding:12px}
 .statusline{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#c9cbd2}
@@ -67,12 +67,12 @@ video{display:block;width:100%;max-height:43vh;object-fit:cover}
 
 <section class="overlay" id="scanner" aria-hidden="true">
   <div class="camtop"><button id="homeBtn">← Done / Home</button><div class="camtitle" id="scanCategory">CATEGORY</div><button id="torchBtn">⚡ Torch OFF</button></div>
-  <div class="guide-label">Align ONLY the Dress Name line inside this thin box (keep barcode below)</div>
+  <div class="guide-label">Align ONLY the MODEL NAME line inside this thin box — exclude NORAH and barcode</div>
   <div class="camera-wrap"><video id="video" autoplay playsinline muted></video><div class="scan-guide" id="guide"></div></div>
   <div class="status">
     <div class="statusline"><span id="scanStatus">Starting camera…</span><span id="lockBadge" class="lock" style="display:none">🔒 Locked</span></div>
     <input class="result-input" id="nameInput" autocomplete="off" autocapitalize="characters" placeholder="Dress name appears here">
-    <div class="hint" id="matchHint">Keep the tag steady. Only the model-name line inside the green strip is processed. You can correct the text before adding.</div>
+    <div class="hint" id="matchHint">Keep the tag steady. Only the model-name line inside the green strip is processed. Keep NORAH above the strip and barcode below it. You can correct the text before adding.</div>
   </div>
   <div class="scanbuttons"><button class="addbtn" id="addBtn" disabled>✅ ADD (+1)</button><button class="clearbtn" id="clearBtn">🔄 Clear / Rescan</button></div>
   <div class="camera-note">Tip: Hold the tag straight and close enough for the name letters to look large inside the green strip. Keep NORAH above and barcode below the strip; avoid glare. If OCR is unsure, edit the name manually and tap ADD.</div>
@@ -111,11 +111,11 @@ function closeScanner(){stopCamera();$('scanner').classList.remove('show');$('sc
 function stopCamera(){clearInterval(scanTimer);scanTimer=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').srcObject=null;torchOn=false;$('torchBtn').textContent='⚡ Torch OFF'}
 $('homeBtn').onclick=closeScanner;
 $('torchBtn').onclick=async()=>{if(!stream)return;let track=stream.getVideoTracks()[0];try{await track.applyConstraints({advanced:[{torch:!torchOn}]});torchOn=!torchOn;$('torchBtn').textContent='⚡ Torch '+(torchOn?'ON':'OFF')}catch(e){toast('Torch is not supported on this camera.')}};
-function resetLock(){locked=false;lastCandidate='';$('lockBadge').style.display='none';$('addBtn').disabled=true;$('nameInput').value='';$('nameInput').readOnly=false;$('matchHint').textContent='Keep the tag steady. Only the model-name line inside the green strip is processed. You can correct the text before adding.'}
+function resetLock(){locked=false;lastCandidate='';$('lockBadge').style.display='none';$('addBtn').disabled=true;$('nameInput').value='';$('nameInput').readOnly=false;$('matchHint').textContent='Keep the tag steady. Only the model-name line inside the green strip is processed. Keep NORAH above the strip and barcode below it. You can correct the text before adding.'}
 $('clearBtn').onclick=()=>{resetLock();$('scanStatus').textContent='Ready to scan next tag';};
 function beep(){try{let C=window.AudioContext||window.webkitAudioContext,c=new C(),o=c.createOscillator(),g=c.createGain();o.frequency.value=1046;o.type='sine';g.gain.setValueAtTime(.12,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.16);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.17);setTimeout(()=>c.close(),250)}catch(e){}}
 function lockName(name,confidence){if(locked)return;let match=fuzzy(name);let final=match?match.item.name:name;$('nameInput').value=final;locked=true;$('nameInput').readOnly=false;$('lockBadge').style.display='inline-block';$('addBtn').disabled=false;$('scanStatus').textContent='Dress name detected · check before adding';$('matchHint').textContent=match?`Matched to existing name (${Math.round(match.score*100)}% similar). OCR: ${name}. Edit if this match is not correct.`:`OCR confidence ${Math.round(confidence)}%. Check spelling; tap the name to correct it if needed.`;beep()}
-async function startOCR(){if(!window.Tesseract){$('scanStatus').textContent='Loading OCR engine…';}try{if(!worker){const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';document.head.appendChild(s);await new Promise((res,rej)=>{s.onload=res;s.onerror=rej});worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('scanStatus').textContent='Reading tag… '+Math.round((m.progress||0)*100)+'%'}});await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 &-+',preserve_interword_spaces:'1',tessedit_pageseg_mode:'7'});}
+async function startOCR(){if(!window.Tesseract){$('scanStatus').textContent='Loading OCR engine…';}try{if(!worker){const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';document.head.appendChild(s);await new Promise((res,rej)=>{s.onload=res;s.onerror=rej});worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('scanStatus').textContent='Reading tag… '+Math.round((m.progress||0)*100)+'%'}});await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 &-+',preserve_interword_spaces:'1',user_defined_dpi:'300'});}
 $('scanStatus').textContent='Ready · hold name inside green strip';scanTimer=setInterval(scanFrame,850)}catch(e){$('scanStatus').textContent='OCR could not load · use manual entry';toast('Internet connection is needed to load OCR for the first time.');}}
 async function scanFrame(){if(ocrBusy||locked||!stream||$('video').readyState<2)return;ocrBusy=true;try{const v=$('video'),c=$('cropCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});let vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return;let box=$('guide').getBoundingClientRect(),wrap=$('video').getBoundingClientRect();
 // Map the visible guide to the actual camera pixels with object-fit:cover cropping.
@@ -137,7 +137,27 @@ for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;let wF=total-wB;if(!wF)break;
 threshold=Math.max(75,Math.min(205,threshold));
 for(let i=0,j=0;i<d.length;i+=4,j++){let val=gray[j]>threshold?255:0;d[i]=d[i+1]=d[i+2]=val;d[i+3]=255}
 ctx.putImageData(im,0,0);
-const result=await worker.recognize(c);let raw=result.data.text||'';let candidate=validName(raw);if(candidate){let now=Date.now();if(candidate===lastCandidate&&now-lastCandidateAt<7000){lockName(candidate,result.data.confidence||0)}else{lastCandidate=candidate;lastCandidateAt=now;$('scanStatus').textContent='Possible name: '+candidate+' · hold steady';}}else{lastCandidate='';$('scanStatus').textContent='Scanning name line…'} }catch(e){$('scanStatus').textContent='Scanning…'}finally{ocrBusy=false}}
+let attempts=[];
+for(const psm of ['7','6','11']){
+  await worker.setParameters({tessedit_pageseg_mode:psm});
+  const r=await worker.recognize(c);
+  const candidate=validName(r.data.text||'');
+  if(candidate) attempts.push({candidate,confidence:r.data.confidence||0});
+}
+attempts.sort((a,b)=>b.confidence-a.confidence);
+let picked=attempts[0];
+if(picked){
+  let now=Date.now();
+  if(picked.candidate===lastCandidate && now-lastCandidateAt<9000){
+    lockName(picked.candidate,picked.confidence);
+  }else{
+    lastCandidate=picked.candidate;lastCandidateAt=now;
+    $('scanStatus').textContent='Reading: '+picked.candidate+' · hold tag steady';
+  }
+}else{
+  lastCandidate='';
+  $('scanStatus').textContent='Scanning model-name line only…';
+} }catch(e){$('scanStatus').textContent='Scanning…'}finally{ocrBusy=false}}
 $('addBtn').onclick=()=>{let name=validName($('nameInput').value);if(!name){toast('Enter a valid dress name (at least 4 letters with a vowel).');return}let existing=data.items.find(x=>x.name===name&&x.category===activeCategory);if(existing)existing.count++;else data.items.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,category:activeCategory,count:1});save();render();resetLock();$('scanStatus').textContent='Added +1 · ready for next tag';toast(name+' · +1 added');};
 $('search').addEventListener('input',render);
 $('csvBtn').onclick=()=>{const t=totals(),rows=[['Dress Name','Category','Piece Count'],...data.items.map(x=>[x.name,x.category,x.count]),[],['TOTAL PIECES','',t.total],['SAME NAME PIECES (count > 1)','',t.repeat],['DIFFERENT NAMES (unique names)','',t.different]];let csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');let blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='NORAH_Boutique_Stock.csv';a.click();URL.revokeObjectURL(url)};
