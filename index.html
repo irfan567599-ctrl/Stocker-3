@@ -30,7 +30,7 @@ main{max-width:850px;margin:auto;padding:16px}
 .camtop{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0}.camtop button{background:#333743;color:#fff;border-radius:9px;padding:10px 13px;font-weight:800}.camtitle{font-weight:850;font-size:14px}
 .camera-wrap{position:relative;width:100%;max-width:600px;margin:0 auto;background:#252832;border-radius:15px;overflow:hidden;min-height:230px;display:flex;align-items:center;justify-content:center}
 video{display:block;width:100%;max-height:43vh;object-fit:cover}
-.scan-guide{position:absolute;left:9%;width:82%;height:38px;border:2px solid #37e68a;border-radius:5px;box-shadow:0 0 0 999px #0006;pointer-events:none}
+.scan-guide{position:absolute;left:9%;width:82%;height:46px;border:2px solid #37e68a;border-radius:5px;box-shadow:0 0 0 999px #0006;pointer-events:none}
 .guide-label{max-width:600px;margin:12px auto 8px;text-align:center;color:#b8f6d2;font-size:12px;font-weight:700;line-height:1.4}
 .status{max-width:600px;width:100%;margin:10px auto 0;background:#252832;border-radius:12px;padding:12px}
 .statusline{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#c9cbd2}
@@ -72,7 +72,7 @@ video{display:block;width:100%;max-height:43vh;object-fit:cover}
   <div class="status">
     <div class="statusline"><span id="scanStatus">Starting camera…</span><span id="lockBadge" class="lock" style="display:none">🔒 Locked</span></div>
     <input class="result-input" id="nameInput" autocomplete="off" autocapitalize="characters" placeholder="Dress name appears here">
-    <div class="hint" id="matchHint">Keep the tag steady. Only the model-name line inside the green strip is processed. Keep NORAH above the strip and barcode below it. You can correct the text before adding.</div>
+    <div class="hint" id="matchHint">Fast stock workflow: keep the tag straight, place only the model name in the green strip, wait for Locked, tap ADD (+1), then show the next tag. Keep NORAH above and barcode below.</div>
   </div>
   <div class="scanbuttons"><button class="addbtn" id="addBtn" disabled>✅ ADD (+1)</button><button class="clearbtn" id="clearBtn">🔄 Clear / Rescan</button></div>
   <div class="camera-note">Tip: Hold the tag straight and close enough for the name letters to look large inside the green strip. Keep NORAH above and barcode below the strip; avoid glare. If OCR is unsure, edit the name manually and tap ADD.</div>
@@ -88,11 +88,11 @@ let data=load(),activeCategory='',stream=null,worker=null,ocrBusy=false,scanTime
 const $=id=>document.getElementById(id);
 function load(){try{const x=JSON.parse(localStorage.getItem(KEY)||'{}');return {categories:Array.isArray(x.categories)&&x.categories.length?x.categories:DEFAULT_CATS.slice(),items:Array.isArray(x.items)?x.items:[]}}catch(e){return {categories:DEFAULT_CATS.slice(),items:[]}}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){toast('Storage is full. Export CSV and remove old entries.');}}
-function norm(s){return String(s||'').toUpperCase().replace(/[0-9]/g,'').replace(/[^A-Z&+\- ]/g,' ').replace(/\s+/g,' ').trim()}
+function norm(s){return String(s||'').toUpperCase().replace(/0/g,'O').replace(/1/g,'I').replace(/5/g,'S').replace(/8/g,'B').replace(/6/g,'G').replace(/[^A-Z&+\- ]/g,' ').replace(/\s+/g,' ').trim()}
 const ignored=new Set('NORAH MRP RS INR SIZE XS S M L XL XXL FREE MADE INDIA CODE PRICE QTY PCS'.split(' '));
 function validName(raw){let s=norm(raw);s=s.split(' ').filter(w=>w&&!ignored.has(w)).join(' ').trim();if(s.length<4||!/[AEIOU]/.test(s)||!/^[A-Z][A-Z &+\-]*$/.test(s))return '';if(s.split(' ').every(w=>ignored.has(w)))return '';return s}
 function similarity(a,b){const aa=a.replace(/ /g,''),bb=b.replace(/ /g,'');if(!aa||!bb)return 0;let prev=Array.from({length:bb.length+1},(_,i)=>i);for(let i=1;i<=aa.length;i++){let cur=[i];for(let j=1;j<=bb.length;j++)cur[j]=Math.min(cur[j-1]+1,prev[j]+1,prev[j-1]+(aa[i-1]===bb[j-1]?0:1));prev=cur}return 1-prev[bb.length]/Math.max(aa.length,bb.length)}
-function fuzzy(s){let best=null,score=0;for(const item of data.items){let q=similarity(s,item.name);if(q>score){score=q;best=item}}return best&&score>=.78?{item:best,score}:null}
+function fuzzy(s){let best=null,score=0;for(const item of data.items.filter(x=>x.category===activeCategory)){let q=similarity(s,item.name);if(q>score){score=q;best=item}}return best&&score>=.74?{item:best,score}:null}
 function totals(){const total=data.items.reduce((n,x)=>n+x.count,0),repeat=data.items.filter(x=>x.count>1).reduce((n,x)=>n+x.count,0),different=data.items.length;return {total,repeat,different}}
 function render(){const t=totals();$('total').textContent=t.total;$('repeatPieces').textContent=t.repeat;$('differentNames').textContent=t.different;
 $('categories').innerHTML='';data.categories.forEach(cat=>{let count=data.items.filter(x=>x.category===cat).reduce((n,x)=>n+x.count,0);let b=document.createElement('button');b.className='cat';b.innerHTML='<b></b><small></small>';b.querySelector('b').textContent=cat;b.querySelector('small').textContent=count+' pieces · Tap to scan';b.onclick=()=>openScanner(cat);$('categories').append(b)});
@@ -106,58 +106,108 @@ function addCategory(){let name=prompt('Enter new category name:');if(!name)retu
 function change(id,delta){let x=data.items.find(x=>x.id===id);if(!x)return;x.count+=delta;if(x.count<=0)data.items=data.items.filter(y=>y.id!==id);save();render()}
 function removeItem(id){if(!confirm('Delete this dress name and its full count?'))return;data.items=data.items.filter(x=>x.id!==id);save();render()}
 function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').style.display='none',2400)}
-async function openScanner(cat){activeCategory=cat;$('scanCategory').textContent=cat;$('scanner').classList.add('show');$('scanner').setAttribute('aria-hidden','false');resetLock();$('scanStatus').textContent='Requesting camera permission…';try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});$('video').srcObject=stream;await $('video').play();let track=stream.getVideoTracks()[0];const caps=track.getCapabilities?.();if(caps?.zoom){await track.applyConstraints({advanced:[{zoom:Math.min(caps.zoom.max,Math.max(caps.zoom.min,1.5))}]})}$('scanStatus').textContent='Camera ready · Align the name in the green strip';startOCR()}catch(e){$('scanStatus').textContent='Camera unavailable';toast('Allow camera permission and open this file on HTTPS or localhost.');}}
+async function openScanner(cat){activeCategory=cat;$('scanCategory').textContent=cat;$('scanner').classList.add('show');$('scanner').setAttribute('aria-hidden','false');resetLock();$('scanStatus').textContent='Requesting camera permission…';try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});$('video').srcObject=stream;await $('video').play();let track=stream.getVideoTracks()[0];try{const caps0=track.getCapabilities?.();if(caps0?.focusMode?.includes('continuous'))await track.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch(e){}const caps=track.getCapabilities?.();if(caps?.zoom){await track.applyConstraints({advanced:[{zoom:Math.min(caps.zoom.max,Math.max(caps.zoom.min,1.5))}]})}$('scanStatus').textContent='Camera ready · Align the name in the green strip';startOCR()}catch(e){$('scanStatus').textContent='Camera unavailable';toast('Allow camera permission and open this file on HTTPS or localhost.');}}
 function closeScanner(){stopCamera();$('scanner').classList.remove('show');$('scanner').setAttribute('aria-hidden','true');}
 function stopCamera(){clearInterval(scanTimer);scanTimer=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').srcObject=null;torchOn=false;$('torchBtn').textContent='⚡ Torch OFF'}
 $('homeBtn').onclick=closeScanner;
 $('torchBtn').onclick=async()=>{if(!stream)return;let track=stream.getVideoTracks()[0];try{await track.applyConstraints({advanced:[{torch:!torchOn}]});torchOn=!torchOn;$('torchBtn').textContent='⚡ Torch '+(torchOn?'ON':'OFF')}catch(e){toast('Torch is not supported on this camera.')}};
-function resetLock(){locked=false;lastCandidate='';$('lockBadge').style.display='none';$('addBtn').disabled=true;$('nameInput').value='';$('nameInput').readOnly=false;$('matchHint').textContent='Keep the tag steady. Only the model-name line inside the green strip is processed. Keep NORAH above the strip and barcode below it. You can correct the text before adding.'}
+function resetLock(){locked=false;lastCandidate='';$('lockBadge').style.display='none';$('addBtn').disabled=true;$('nameInput').value='';$('nameInput').readOnly=false;$('matchHint').textContent='Fast stock workflow: keep the tag straight, place only the model name in the green strip, wait for Locked, tap ADD (+1), then show the next tag. Keep NORAH above and barcode below.'}
 $('clearBtn').onclick=()=>{resetLock();$('scanStatus').textContent='Ready to scan next tag';};
 function beep(){try{let C=window.AudioContext||window.webkitAudioContext,c=new C(),o=c.createOscillator(),g=c.createGain();o.frequency.value=1046;o.type='sine';g.gain.setValueAtTime(.12,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.16);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.17);setTimeout(()=>c.close(),250)}catch(e){}}
 function lockName(name,confidence){if(locked)return;let match=fuzzy(name);let final=match?match.item.name:name;$('nameInput').value=final;locked=true;$('nameInput').readOnly=false;$('lockBadge').style.display='inline-block';$('addBtn').disabled=false;$('scanStatus').textContent='Dress name detected · check before adding';$('matchHint').textContent=match?`Matched to existing name (${Math.round(match.score*100)}% similar). OCR: ${name}. Edit if this match is not correct.`:`OCR confidence ${Math.round(confidence)}%. Check spelling; tap the name to correct it if needed.`;beep()}
-async function startOCR(){if(!window.Tesseract){$('scanStatus').textContent='Loading OCR engine…';}try{if(!worker){const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';document.head.appendChild(s);await new Promise((res,rej)=>{s.onload=res;s.onerror=rej});worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('scanStatus').textContent='Reading tag… '+Math.round((m.progress||0)*100)+'%'}});await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 &-+',preserve_interword_spaces:'1',user_defined_dpi:'300'});}
-$('scanStatus').textContent='Ready · hold name inside green strip';scanTimer=setInterval(scanFrame,850)}catch(e){$('scanStatus').textContent='OCR could not load · use manual entry';toast('Internet connection is needed to load OCR for the first time.');}}
-async function scanFrame(){if(ocrBusy||locked||!stream||$('video').readyState<2)return;ocrBusy=true;try{const v=$('video'),c=$('cropCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});let vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return;let box=$('guide').getBoundingClientRect(),wrap=$('video').getBoundingClientRect();
-// Map the visible guide to the actual camera pixels with object-fit:cover cropping.
-const scale=Math.max(wrap.width/vw,wrap.height/vh);
-const renderedW=vw*scale,renderedH=vh*scale;
-const offsetX=(renderedW-wrap.width)/2,offsetY=(renderedH-wrap.height)/2;
-let sx=(box.left-wrap.left+offsetX)/scale,sy=(box.top-wrap.top+offsetY)/scale;
-let sw=box.width/scale,sh=box.height/scale;
-sx=Math.max(0,Math.min(vw-1,sx));sy=Math.max(0,Math.min(vh-1,sy));
-sw=Math.max(1,Math.min(vw-sx,sw));sh=Math.max(1,Math.min(vh-sy,sh));
-c.width=Math.max(1,Math.round(sw*3));c.height=Math.max(1,Math.round(sh*3));
-ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-ctx.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
-let im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
-let gray=new Uint8Array(d.length/4),hist=new Uint32Array(256),sum=0;
-for(let i=0,j=0;i<d.length;i+=4,j++){let g=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);gray[j]=g;hist[g]++;sum+=g}
-let total=gray.length,sumB=0,wB=0,maxVar=-1,threshold=150;
-for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;let wF=total-wB;if(!wF)break;sumB+=t*hist[t];let mB=sumB/wB,mF=(sum-sumB)/wF;let between=wB*wF*(mB-mF)*(mB-mF);if(between>maxVar){maxVar=between;threshold=t}}
-threshold=Math.max(75,Math.min(205,threshold));
-for(let i=0,j=0;i<d.length;i+=4,j++){let val=gray[j]>threshold?255:0;d[i]=d[i+1]=d[i+2]=val;d[i+3]=255}
-ctx.putImageData(im,0,0);
-let attempts=[];
-for(const psm of ['7','6','11']){
-  await worker.setParameters({tessedit_pageseg_mode:psm});
-  const r=await worker.recognize(c);
-  const candidate=validName(r.data.text||'');
-  if(candidate) attempts.push({candidate,confidence:r.data.confidence||0});
-}
-attempts.sort((a,b)=>b.confidence-a.confidence);
-let picked=attempts[0];
-if(picked){
-  let now=Date.now();
-  if(picked.candidate===lastCandidate && now-lastCandidateAt<9000){
-    lockName(picked.candidate,picked.confidence);
-  }else{
-    lastCandidate=picked.candidate;lastCandidateAt=now;
-    $('scanStatus').textContent='Reading: '+picked.candidate+' · hold tag steady';
+async function startOCR(){if(!window.Tesseract){$('scanStatus').textContent='Loading OCR engine…';}try{if(!worker){const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';document.head.appendChild(s);await new Promise((res,rej)=>{s.onload=res;s.onerror=rej});worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('scanStatus').textContent='Reading tag… '+Math.round((m.progress||0)*100)+'%'}});await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 &-+',preserve_interword_spaces:'1',user_defined_dpi:'300',tessedit_pageseg_mode:'7'});}
+$('scanStatus').textContent='Ready · hold name inside green strip';scanTimer=setInterval(scanFrame,550)}catch(e){$('scanStatus').textContent='OCR could not load · use manual entry';toast('Internet connection is needed to load OCR for the first time.');}}
+async function scanFrame(){
+ if(ocrBusy||locked||!stream||$('video').readyState<2)return;
+ ocrBusy=true;
+ try{
+  const v=$('video'),c=$('cropCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});
+  const vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return;
+  const box=$('guide').getBoundingClientRect(),wrap=$('video').getBoundingClientRect();
+  // Convert the visible guide rectangle to the true source-video pixels,
+  // accounting for object-fit:cover and the camera preview crop.
+  const scale=Math.max(wrap.width/vw,wrap.height/vh);
+  const offsetX=(vw*scale-wrap.width)/2,offsetY=(vh*scale-wrap.height)/2;
+  let sx=(box.left-wrap.left+offsetX)/scale,sy=(box.top-wrap.top+offsetY)/scale;
+  let sw=box.width/scale,sh=box.height/scale;
+  sx=Math.max(0,Math.min(vw-1,sx));sy=Math.max(0,Math.min(vh-1,sy));
+  sw=Math.max(1,Math.min(vw-sx,sw));sh=Math.max(1,Math.min(vh-sy,sh));
+  c.width=Math.max(1,Math.round(sw*4));c.height=Math.max(1,Math.round(sh*4));
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
+
+  // Produce two OCR-ready images: adaptive global threshold and enhanced grayscale.
+  const original=ctx.getImageData(0,0,c.width,c.height),d=original.data;
+  const gray=new Uint8Array(d.length/4),hist=new Uint32Array(256);let sum=0;
+  for(let i=0,j=0;i<d.length;i+=4,j++){
+   const g=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);gray[j]=g;hist[g]++;sum+=g;
   }
-}else{
-  lastCandidate='';
-  $('scanStatus').textContent='Scanning model-name line only…';
-} }catch(e){$('scanStatus').textContent='Scanning…'}finally{ocrBusy=false}}
+  let sumB=0,wB=0,maxVar=-1,threshold=145,total=gray.length;
+  for(let t=0;t<256;t++){
+   wB+=hist[t];if(!wB)continue;const wF=total-wB;if(!wF)break;
+   sumB+=t*hist[t];const mB=sumB/wB,mF=(sum-sumB)/wF;
+   const variance=wB*wF*(mB-mF)*(mB-mF);
+   if(variance>maxVar){maxVar=variance;threshold=t}
+  }
+  threshold=Math.max(70,Math.min(210,threshold));
+  const bw=ctx.createImageData(c.width,c.height),gd=bw.data;
+  for(let i=0,j=0;i<d.length;i+=4,j++){
+   const val=gray[j]>threshold?255:0;gd[i]=gd[i+1]=gd[i+2]=val;gd[i+3]=255;
+  }
+  ctx.putImageData(bw,0,0);
+
+  async function readCanvas(canvas,psm='7'){
+   await worker.setParameters({tessedit_pageseg_mode:psm});
+   const rr=await worker.recognize(canvas);
+   return {name:validName(rr.data.text||''),confidence:rr.data.confidence||0,raw:(rr.data.text||'').trim()};
+  }
+  let reads=[];
+  $('scanStatus').textContent='Reading dress name…';
+  reads.push(await readCanvas(c,'7'));
+
+  // If the first read is weak, retry on grayscale and slight tag-angle corrections.
+  if(!reads[0].name || reads[0].confidence<58){
+   ctx.putImageData(original,0,0);
+   const grayImage=ctx.getImageData(0,0,c.width,c.height),gd2=grayImage.data;
+   for(let i=0,j=0;i<gd2.length;i+=4,j++){
+    let val=Math.max(0,Math.min(255,(gray[j]-118)*1.65+128));
+    gd2[i]=gd2[i+1]=gd2[i+2]=val;gd2[i+3]=255;
+   }
+   ctx.putImageData(grayImage,0,0);
+   reads.push(await readCanvas(c,'7'));
+
+   // Small rotations help when a tag is held slightly tilted.
+   for(const angle of [-7,7]){
+    const rot=document.createElement('canvas');rot.width=c.width;rot.height=c.height;
+    const rctx=rot.getContext('2d');rctx.fillStyle='#fff';rctx.fillRect(0,0,rot.width,rot.height);
+    rctx.translate(rot.width/2,rot.height/2);rctx.rotate(angle*Math.PI/180);
+    rctx.drawImage(c,-c.width/2,-c.height/2);
+    reads.push(await readCanvas(rot,'7'));
+   }
+  }
+  const valid=reads.filter(x=>x.name).sort((a,b)=>b.confidence-a.confidence);
+  let picked=valid[0];
+  // Prefer a repeated result from different preprocessing passes when confidence is close.
+  if(valid.length>1){
+   const same=valid.find(x=>x.name===valid[0].name);
+   if(same)picked=same;
+  }
+  if(picked && picked.confidence>=30){
+   const now=Date.now();
+   if(picked.name===lastCandidate && now-lastCandidateAt<15000){
+    lockName(picked.name,picked.confidence);
+   }else{
+    lastCandidate=picked.name;lastCandidateAt=now;
+    $('scanStatus').textContent='Possible name: '+picked.name+' · confirming…';
+   }
+  }else{
+   lastCandidate='';
+   $('scanStatus').textContent='Cannot read clearly · straighten tag and improve light';
+  }
+ }catch(e){
+  $('scanStatus').textContent='Scanning…';
+ }finally{ocrBusy=false}
+}
 $('addBtn').onclick=()=>{let name=validName($('nameInput').value);if(!name){toast('Enter a valid dress name (at least 4 letters with a vowel).');return}let existing=data.items.find(x=>x.name===name&&x.category===activeCategory);if(existing)existing.count++;else data.items.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,category:activeCategory,count:1});save();render();resetLock();$('scanStatus').textContent='Added +1 · ready for next tag';toast(name+' · +1 added');};
 $('search').addEventListener('input',render);
 $('csvBtn').onclick=()=>{const t=totals(),rows=[['Dress Name','Category','Piece Count'],...data.items.map(x=>[x.name,x.category,x.count]),[],['TOTAL PIECES','',t.total],['SAME NAME PIECES (count > 1)','',t.repeat],['DIFFERENT NAMES (unique names)','',t.different]];let csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');let blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='NORAH_Boutique_Stock.csv';a.click();URL.revokeObjectURL(url)};
