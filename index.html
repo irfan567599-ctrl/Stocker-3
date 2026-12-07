@@ -75,7 +75,7 @@ video{display:block;width:100%;max-height:43vh;object-fit:cover}
     <div class="hint" id="matchHint">Keep the tag steady. Only the model-name line inside the green strip is processed. You can correct the text before adding.</div>
   </div>
   <div class="scanbuttons"><button class="addbtn" id="addBtn" disabled>✅ ADD (+1)</button><button class="clearbtn" id="clearBtn">🔄 Clear / Rescan</button></div>
-  <div class="camera-note">Tip: Hold the phone steady, fill the green strip with the dress-name line only, avoid glare, and keep the barcode below the strip. If OCR is unsure, edit the name manually and tap ADD.</div>
+  <div class="camera-note">Tip: Hold the tag straight and close enough for the name letters to look large inside the green strip. Keep NORAH above and barcode below the strip; avoid glare. If OCR is unsure, edit the name manually and tap ADD.</div>
 </section>
 <div class="toast" id="toast"></div>
 <canvas id="cropCanvas" hidden></canvas>
@@ -117,10 +117,27 @@ function beep(){try{let C=window.AudioContext||window.webkitAudioContext,c=new C
 function lockName(name,confidence){if(locked)return;let match=fuzzy(name);let final=match?match.item.name:name;$('nameInput').value=final;locked=true;$('nameInput').readOnly=false;$('lockBadge').style.display='inline-block';$('addBtn').disabled=false;$('scanStatus').textContent='Dress name detected · check before adding';$('matchHint').textContent=match?`Matched to existing name (${Math.round(match.score*100)}% similar). OCR: ${name}. Edit if this match is not correct.`:`OCR confidence ${Math.round(confidence)}%. Check spelling; tap the name to correct it if needed.`;beep()}
 async function startOCR(){if(!window.Tesseract){$('scanStatus').textContent='Loading OCR engine…';}try{if(!worker){const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';document.head.appendChild(s);await new Promise((res,rej)=>{s.onload=res;s.onerror=rej});worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('scanStatus').textContent='Reading tag… '+Math.round((m.progress||0)*100)+'%'}});await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 &-+',preserve_interword_spaces:'1',tessedit_pageseg_mode:'7'});}
 $('scanStatus').textContent='Ready · hold name inside green strip';scanTimer=setInterval(scanFrame,850)}catch(e){$('scanStatus').textContent='OCR could not load · use manual entry';toast('Internet connection is needed to load OCR for the first time.');}}
-async function scanFrame(){if(ocrBusy||locked||!stream||$('video').readyState<2)return;ocrBusy=true;try{const v=$('video'),c=$('cropCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});let vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return;let box=$('guide').getBoundingClientRect(),wrap=$('video').getBoundingClientRect();let sx=(box.left-wrap.left)/wrap.width*vw,sy=(box.top-wrap.top)/wrap.height*vh,sw=box.width/wrap.width*vw,sh=box.height/wrap.height*vh;
-sx=Math.max(0,sx);sy=Math.max(0,sy);sw=Math.min(vw-sx,sw);sh=Math.min(vh-sy,sh);c.width=Math.max(1,Math.round(sw*2));c.height=Math.max(1,Math.round(sh*2));ctx.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
-let im=ctx.getImageData(0,0,c.width,c.height),d=im.data;let sum=0,gray=new Uint8Array(d.length/4);for(let i=0,j=0;i<d.length;i+=4,j++){let g=.299*d[i]+.587*d[i+1]+.114*d[i+2];gray[j]=g;sum+=g}let avg=sum/gray.length,threshold=Math.max(95,Math.min(190,avg*.78));for(let i=0,j=0;i<d.length;i+=4,j++){let val=gray[j]>threshold?255:0;d[i]=d[i+1]=d[i+2]=val;d[i+3]=255}ctx.putImageData(im,0,0);
-const result=await worker.recognize(c);let raw=result.data.text||'';let candidate=validName(raw);if(candidate){let now=Date.now();if(candidate===lastCandidate&&now-lastCandidateAt<3000){lockName(candidate,result.data.confidence||0)}else{lastCandidate=candidate;lastCandidateAt=now;$('scanStatus').textContent='Possible name: '+candidate+' · hold steady';}}else{lastCandidate='';$('scanStatus').textContent='Scanning name line…'} }catch(e){$('scanStatus').textContent='Scanning…'}finally{ocrBusy=false}}
+async function scanFrame(){if(ocrBusy||locked||!stream||$('video').readyState<2)return;ocrBusy=true;try{const v=$('video'),c=$('cropCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});let vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return;let box=$('guide').getBoundingClientRect(),wrap=$('video').getBoundingClientRect();
+// Map the visible guide to the actual camera pixels with object-fit:cover cropping.
+const scale=Math.max(wrap.width/vw,wrap.height/vh);
+const renderedW=vw*scale,renderedH=vh*scale;
+const offsetX=(renderedW-wrap.width)/2,offsetY=(renderedH-wrap.height)/2;
+let sx=(box.left-wrap.left+offsetX)/scale,sy=(box.top-wrap.top+offsetY)/scale;
+let sw=box.width/scale,sh=box.height/scale;
+sx=Math.max(0,Math.min(vw-1,sx));sy=Math.max(0,Math.min(vh-1,sy));
+sw=Math.max(1,Math.min(vw-sx,sw));sh=Math.max(1,Math.min(vh-sy,sh));
+c.width=Math.max(1,Math.round(sw*3));c.height=Math.max(1,Math.round(sh*3));
+ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ctx.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
+let im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
+let gray=new Uint8Array(d.length/4),hist=new Uint32Array(256),sum=0;
+for(let i=0,j=0;i<d.length;i+=4,j++){let g=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);gray[j]=g;hist[g]++;sum+=g}
+let total=gray.length,sumB=0,wB=0,maxVar=-1,threshold=150;
+for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;let wF=total-wB;if(!wF)break;sumB+=t*hist[t];let mB=sumB/wB,mF=(sum-sumB)/wF;let between=wB*wF*(mB-mF)*(mB-mF);if(between>maxVar){maxVar=between;threshold=t}}
+threshold=Math.max(75,Math.min(205,threshold));
+for(let i=0,j=0;i<d.length;i+=4,j++){let val=gray[j]>threshold?255:0;d[i]=d[i+1]=d[i+2]=val;d[i+3]=255}
+ctx.putImageData(im,0,0);
+const result=await worker.recognize(c);let raw=result.data.text||'';let candidate=validName(raw);if(candidate){let now=Date.now();if(candidate===lastCandidate&&now-lastCandidateAt<7000){lockName(candidate,result.data.confidence||0)}else{lastCandidate=candidate;lastCandidateAt=now;$('scanStatus').textContent='Possible name: '+candidate+' · hold steady';}}else{lastCandidate='';$('scanStatus').textContent='Scanning name line…'} }catch(e){$('scanStatus').textContent='Scanning…'}finally{ocrBusy=false}}
 $('addBtn').onclick=()=>{let name=validName($('nameInput').value);if(!name){toast('Enter a valid dress name (at least 4 letters with a vowel).');return}let existing=data.items.find(x=>x.name===name&&x.category===activeCategory);if(existing)existing.count++;else data.items.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,category:activeCategory,count:1});save();render();resetLock();$('scanStatus').textContent='Added +1 · ready for next tag';toast(name+' · +1 added');};
 $('search').addEventListener('input',render);
 $('csvBtn').onclick=()=>{const t=totals(),rows=[['Dress Name','Category','Piece Count'],...data.items.map(x=>[x.name,x.category,x.count]),[],['TOTAL PIECES','',t.total],['SAME NAME PIECES (count > 1)','',t.repeat],['DIFFERENT NAMES (unique names)','',t.different]];let csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');let blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='NORAH_Boutique_Stock.csv';a.click();URL.revokeObjectURL(url)};
