@@ -72,7 +72,7 @@ video{display:block;width:100%;max-height:43vh;object-fit:cover}
   <div class="status">
     <div class="statusline"><span id="scanStatus">Starting camera…</span><span id="lockBadge" class="lock" style="display:none">🔒 Locked</span></div>
     <input class="result-input" id="nameInput" autocomplete="off" autocapitalize="characters" placeholder="Dress name appears here">
-    <div class="hint" id="matchHint">Fast stock workflow: keep the tag straight, place only the model name in the green strip, wait for Locked, tap ADD (+1), then show the next tag. Keep NORAH above and barcode below.</div>
+    <div class="hint" id="matchHint">AI-assisted OCR: corrected spellings are remembered on this phone. Keep the tag straight, place only the model name in the green strip, wait for Locked, tap ADD (+1), then show the next tag. Keep NORAH above and barcode below.</div>
   </div>
   <div class="scanbuttons"><button class="addbtn" id="addBtn" disabled>✅ ADD (+1)</button><button class="clearbtn" id="clearBtn">🔄 Clear / Rescan</button></div>
   <div class="camera-note">Tip: Hold the tag straight and close enough for the name letters to look large inside the green strip. Keep NORAH above and barcode below the strip; avoid glare. If OCR is unsure, edit the name manually and tap ADD.</div>
@@ -84,10 +84,13 @@ video{display:block;width:100%;max-height:43vh;object-fit:cover}
 'use strict';
 const KEY='norah_boutique_stock_ai_v1';
 const DEFAULT_CATS=['TOP','GOWN','CO-ORD SET','T-SHIRT','JEANS'];
-let data=load(),activeCategory='',stream=null,worker=null,ocrBusy=false,scanTimer=null,locked=false,lastCandidate='',lastCandidateAt=0,torchOn=false;
+let data=load(),activeCategory='',stream=null,worker=null,ocrBusy=false,scanTimer=null,locked=false,lastCandidate='',lastCandidateAt=0,torchOn=false,lastOCRRaw='';
+const FIXKEY='norah_stock_ocr_corrections_v1';let learnedFixes={};try{learnedFixes=JSON.parse(localStorage.getItem(FIXKEY)||'{}')||{}}catch(e){}
 const $=id=>document.getElementById(id);
 function load(){try{const x=JSON.parse(localStorage.getItem(KEY)||'{}');return {categories:Array.isArray(x.categories)&&x.categories.length?x.categories:DEFAULT_CATS.slice(),items:Array.isArray(x.items)?x.items:[]}}catch(e){return {categories:DEFAULT_CATS.slice(),items:[]}}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){toast('Storage is full. Export CSV and remove old entries.');}}
+function saveFixes(){try{localStorage.setItem(FIXKEY,JSON.stringify(learnedFixes))}catch(e){}}
+function applyLearnedFix(s){return learnedFixes[norm(s)]||s;}
 function norm(s){return String(s||'').toUpperCase().replace(/0/g,'O').replace(/1/g,'I').replace(/5/g,'S').replace(/8/g,'B').replace(/6/g,'G').replace(/[^A-Z&+\- ]/g,' ').replace(/\s+/g,' ').trim()}
 const ignored=new Set('NORAH MRP RS INR SIZE XS S M L XL XXL FREE MADE INDIA CODE PRICE QTY PCS'.split(' '));
 function validName(raw){let s=norm(raw);s=s.split(' ').filter(w=>w&&!ignored.has(w)).join(' ').trim();if(s.length<4||!/[AEIOU]/.test(s)||!/^[A-Z][A-Z &+\-]*$/.test(s))return '';if(s.split(' ').every(w=>ignored.has(w)))return '';return s}
@@ -111,10 +114,10 @@ function closeScanner(){stopCamera();$('scanner').classList.remove('show');$('sc
 function stopCamera(){clearInterval(scanTimer);scanTimer=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').srcObject=null;torchOn=false;$('torchBtn').textContent='⚡ Torch OFF'}
 $('homeBtn').onclick=closeScanner;
 $('torchBtn').onclick=async()=>{if(!stream)return;let track=stream.getVideoTracks()[0];try{await track.applyConstraints({advanced:[{torch:!torchOn}]});torchOn=!torchOn;$('torchBtn').textContent='⚡ Torch '+(torchOn?'ON':'OFF')}catch(e){toast('Torch is not supported on this camera.')}};
-function resetLock(){locked=false;lastCandidate='';$('lockBadge').style.display='none';$('addBtn').disabled=true;$('nameInput').value='';$('nameInput').readOnly=false;$('matchHint').textContent='Fast stock workflow: keep the tag straight, place only the model name in the green strip, wait for Locked, tap ADD (+1), then show the next tag. Keep NORAH above and barcode below.'}
+function resetLock(){locked=false;lastCandidate='';lastOCRRaw='';$('lockBadge').style.display='none';$('addBtn').disabled=true;$('nameInput').value='';$('nameInput').readOnly=false;$('matchHint').textContent='AI-assisted OCR: corrected spellings are remembered on this phone. Keep the tag straight, place only the model name in the green strip, wait for Locked, tap ADD (+1), then show the next tag. Keep NORAH above and barcode below.'}
 $('clearBtn').onclick=()=>{resetLock();$('scanStatus').textContent='Ready to scan next tag';};
 function beep(){try{let C=window.AudioContext||window.webkitAudioContext,c=new C(),o=c.createOscillator(),g=c.createGain();o.frequency.value=1046;o.type='sine';g.gain.setValueAtTime(.12,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.16);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.17);setTimeout(()=>c.close(),250)}catch(e){}}
-function lockName(name,confidence){if(locked)return;let match=fuzzy(name);let final=match?match.item.name:name;$('nameInput').value=final;locked=true;$('nameInput').readOnly=false;$('lockBadge').style.display='inline-block';$('addBtn').disabled=false;$('scanStatus').textContent='Dress name detected · check before adding';$('matchHint').textContent=match?`Matched to existing name (${Math.round(match.score*100)}% similar). OCR: ${name}. Edit if this match is not correct.`:`OCR confidence ${Math.round(confidence)}%. Check spelling; tap the name to correct it if needed.`;beep()}
+function lockName(name,confidence){if(locked)return;lastOCRRaw=norm(name);name=applyLearnedFix(name);let match=fuzzy(name);let final=match?match.item.name:name;$('nameInput').value=final;locked=true;$('nameInput').readOnly=false;$('lockBadge').style.display='inline-block';$('addBtn').disabled=false;$('scanStatus').textContent='Dress name detected · check before adding';$('matchHint').textContent=match?`Matched to existing name (${Math.round(match.score*100)}% similar). OCR: ${name}. Edit if this match is not correct.`:`OCR confidence ${Math.round(confidence)}%. Check spelling; tap the name to correct it if needed.`;beep()}
 async function startOCR(){if(!window.Tesseract){$('scanStatus').textContent='Loading OCR engine…';}try{if(!worker){const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';document.head.appendChild(s);await new Promise((res,rej)=>{s.onload=res;s.onerror=rej});worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('scanStatus').textContent='Reading tag… '+Math.round((m.progress||0)*100)+'%'}});await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 &-+',preserve_interword_spaces:'1',user_defined_dpi:'300',tessedit_pageseg_mode:'7'});}
 $('scanStatus').textContent='Ready · hold name inside green strip';scanTimer=setInterval(scanFrame,550)}catch(e){$('scanStatus').textContent='OCR could not load · use manual entry';toast('Internet connection is needed to load OCR for the first time.');}}
 async function scanFrame(){
@@ -193,6 +196,7 @@ async function scanFrame(){
    if(same)picked=same;
   }
   if(picked && picked.confidence>=30){
+   picked.name=applyLearnedFix(picked.name);
    const now=Date.now();
    if(picked.name===lastCandidate && now-lastCandidateAt<15000){
     lockName(picked.name,picked.confidence);
@@ -208,7 +212,7 @@ async function scanFrame(){
   $('scanStatus').textContent='Scanning…';
  }finally{ocrBusy=false}
 }
-$('addBtn').onclick=()=>{let name=validName($('nameInput').value);if(!name){toast('Enter a valid dress name (at least 4 letters with a vowel).');return}let existing=data.items.find(x=>x.name===name&&x.category===activeCategory);if(existing)existing.count++;else data.items.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,category:activeCategory,count:1});save();render();resetLock();$('scanStatus').textContent='Added +1 · ready for next tag';toast(name+' · +1 added');};
+$('addBtn').onclick=()=>{let name=validName($('nameInput').value);if(!name){toast('Enter a valid dress name (at least 4 letters with a vowel).');return}if(lastOCRRaw && norm(lastOCRRaw)!==norm(name)){learnedFixes[norm(lastOCRRaw)]=name;saveFixes();}let existing=data.items.find(x=>x.name===name&&x.category===activeCategory);if(existing)existing.count++;else data.items.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,category:activeCategory,count:1});save();render();resetLock();$('scanStatus').textContent='Added +1 · ready for next tag';toast(name+' · +1 added');};
 $('search').addEventListener('input',render);
 $('csvBtn').onclick=()=>{const t=totals(),rows=[['Dress Name','Category','Piece Count'],...data.items.map(x=>[x.name,x.category,x.count]),[],['TOTAL PIECES','',t.total],['SAME NAME PIECES (count > 1)','',t.repeat],['DIFFERENT NAMES (unique names)','',t.different]];let csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');let blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='NORAH_Boutique_Stock.csv';a.click();URL.revokeObjectURL(url)};
 $('printBtn').onclick=()=>window.print();
